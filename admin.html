@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4CAR - لوحة الأدمن</title>
+<link rel="icon" type="image/jpeg" href="1795839628466.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#14202b;--mute:#5b6875;--line:#d7dde3;--acc:#f2b705;--bad:#d33}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Tajawal,system-ui,sans-serif;line-height:1.6;padding-bottom:40px}
+header{background:#14202b;color:#fff;padding:14px 16px;border-bottom:5px solid var(--acc);display:flex;justify-content:space-between;align-items:center;gap:8px}
+header b{font-size:18px}
+header button{background:transparent;color:#fff;border:1px solid #5b6875;border-radius:8px;padding:6px 10px;font:inherit;cursor:pointer}
+main{max-width:760px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+input{font:inherit;padding:12px;border:1px solid var(--line);border-radius:8px;width:100%;margin:8px 0}
+.btn{border:0;border-radius:10px;padding:12px 14px;font:inherit;font-weight:700;cursor:pointer;color:var(--ink);background:var(--acc)}
+.btn.s{background:#e4e9ee;padding:6px 10px;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center;font-size:12px}
+.stats b{display:block;font-size:20px}
+#map{height:320px;border-radius:12px;border:1px solid var(--line);margin-bottom:12px;z-index:0}
+.rh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-left:6px}
+.tag{font-size:12px;border-radius:20px;padding:2px 10px;background:#e4e9ee}
+.tag.red{background:#fbe4e4;color:var(--bad);font-weight:700}
+.o{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.n{flex:none;width:26px;height:26px;border-radius:50%;color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.mute{color:var(--mute);font-size:13px}
+.warn{background:#fbe4e4;border-right:4px solid var(--bad);padding:10px 12px;border-radius:8px;margin-bottom:12px;font-weight:700}
+.msg{color:var(--bad);min-height:22px;font-size:14px}
+a{color:#1a5fb4}
+details summary{cursor:pointer;font-weight:700}
+</style>
+</head>
+<body>
+<header><b>4CAR | لوحة الأدمن</b><span><button id="refresh" style="display:none">تحديث</button> <button id="out" style="display:none">خروج</button></span></header>
+<main>
+<div id="login" class="card">
+<b>كود المالك</b>
+<input id="pin" type="password" inputmode="numeric" placeholder="الكود">
+<div class="msg" id="lmsg"></div>
+<button class="btn" id="go" style="width:100%">دخول</button>
+</div>
+<div id="app" style="display:none">
+<div class="stats"><div><b id="sNew">0</b>لم تبدأ</div><div><b id="sWay">0</b>مع المندوب</div><div><b id="sDone">0</b>تم التسليم</div><div><b id="sFail">0</b>لم يرد</div></div>
+<div id="warn"></div>
+<div id="map"></div>
+<div id="routes"></div>
+<div id="finished"></div>
+</div>
+</main>
+<script>
+var APP = "https://script.google.com/macros/s/AKfycbyjN1HoHkmiwe3jQtZWdDXi_t05MOlWXI6ODg3qCQBKJCXXjt-ShldYgVpMGQ96hoT5/exec";
+var NEW = "جديد", ONWAY = "مع المندوب", DONE = "تم التسليم", FAIL = "لم يرد", CANCEL = "ملغي";
+var COLORS = ["#e4572e","#2e86de","#1f9d55","#8e44ad","#f39c12","#16a085","#c0392b","#34495e"];
+var pin = "", orders = [], depot = {lat:24.606,lng:46.716}, map = null, layer = null, fitted = false;
+try{ pin = localStorage.getItem("pin") || ""; }catch(e){}
+function $(i){return document.getElementById(i);}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function digits(s){return String(s||"").replace(/\D/g,"");}
+function byStop(a,b){return (Number(a.stop)||0)-(Number(b.stop)||0);}
+function logout(m){
+  try{localStorage.removeItem("pin");}catch(e){}
+  pin = "";
+  $("app").style.display = "none"; $("login").style.display = "block";
+  $("out").style.display = "none"; $("refresh").style.display = "none";
+  $("lmsg").textContent = m || "";
+}
+function load(){
+  if(!pin) return;
+  fetch(APP+"?pin="+encodeURIComponent(pin)).then(function(r){return r.json();}).then(function(d){
+    if(!d.ok){logout("الكود غير صحيح.");return;}
+    if(d.user.role!=="owner"){logout("هذه الصفحة للمالك فقط.");return;}
+    $("login").style.display = "none"; $("app").style.display = "block";
+    $("out").style.display = "inline-block"; $("refresh").style.display = "inline-block";
+    depot = d.depot || depot; orders = d.orders || [];
+    render();
+  }).catch(function(){ if($("app").style.display==="none") $("lmsg").textContent = "تعذر الاتصال. حاول مرة أخرى."; });
+}
+function initMap(){
+  if(map || !window.L) return;
+  map = L.map("map").setView([depot.lat,depot.lng],11);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+  layer = L.layerGroup().addTo(map);
+}
+function numIcon(n,c){
+  return L.divIcon({className:"",html:'<div style="background:'+c+';color:#fff;width:24px;height:24px;border-radius:50%;border:2px solid #fff;font:700 12px sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px #0006">'+n+'</div>',iconSize:[24,24],iconAnchor:[12,12]});
+}
+function render(){
+  var cnt = function(s){return orders.filter(function(o){return o.status===s;}).length;};
+  $("sNew").textContent = cnt(NEW); $("sWay").textContent = cnt(ONWAY); $("sDone").textContent = cnt(DONE); $("sFail").textContent = cnt(FAIL);
+  var act = orders.filter(function(o){return o.status===NEW || o.status===ONWAY;});
+  var groups = {}, keys = [];
+  act.forEach(function(o){
+    var k = o.route || "بدون خط";
+    if(!groups[k]){groups[k] = []; keys.push(k);}
+    groups[k].push(o);
+  });
+  var noCourier = keys.filter(function(k){return !groups[k][0].courier;});
+  $("warn").innerHTML = noCourier.length ? '<div class="warn">⚠️ فيه '+noCourier.length+' خط بدون مندوب. هيتوزعوا تلقائيًا لما مندوب يخلص، أو ضيف مندوب جديد.</div>' : "";
+  initMap();
+  var h = "";
+  if(map){
+    layer.clearLayers();
+    var pts = [[depot.lat,depot.lng]];
+    L.marker([depot.lat,depot.lng]).addTo(layer).bindPopup("نقطة الانطلاق: المنفوحة");
+  }
+  keys.forEach(function(k,ki){
+    var g = groups[k].sort(byStop), c = COLORS[ki % COLORS.length];
+    var courier = g[0].courier;
+    var started = g.some(function(o){return o.status===ONWAY;});
+    var sum = g.reduce(function(s,o){return s+(Number(o.total)||0);},0);
+    h += '<div class="card"><div class="rh"><div><span class="dot" style="background:'+c+'"></span><b>'+esc(k)+'</b> <span class="mute">'+g.length+' طلب · '+sum+' ريال</span></div><div>';
+    h += '<span class="tag '+(courier?'':'red')+'">'+(courier?esc(courier):'غير معيّن')+'</span> <span class="tag">'+(started?'في الطريق':'لم تبدأ')+'</span></div></div>';
+    var line = [[depot.lat,depot.lng]];
+    g.forEach(function(o){
+      var lat = Number(o.lat), lng = Number(o.lng);
+      if(isFinite(lat) && isFinite(lng)){
+        line.push([lat,lng]);
+        if(map) L.marker([lat,lng],{icon:numIcon(esc(o.stop),c)}).addTo(layer).bindPopup(esc(o.name));
+      }
+      h += '<div class="o"><div class="n" style="background:'+c+'">'+esc(o.stop)+'</div><div style="flex:1"><b>'+esc(o.name)+'</b> <a href="tel:'+esc(digits(o.phone))+'">'+esc(o.phone)+'</a>';
+      h += '<div class="mute">'+esc(o.address)+'</div><div class="mute" style="white-space:pre-wrap">'+esc(o.items)+'</div>';
+      h += '<div class="mute">المبلغ: '+esc(o.total)+' ريال · '+esc(o.status)+'</div></div>';
+      h += '<button class="btn s" data-id="'+esc(o.id)+'" data-s="'+CANCEL+'">إلغاء</button></div>';
+    });
+    h += '</div>';
+    if(map) L.polyline(line,{color:c,weight:4,opacity:.8}).addTo(layer);
+    if(map) line.forEach(function(p){pts.push(p);});
+  });
+  if(!keys.length) h = '<div class="card">مفيش طلبات شغالة دلوقتي.</div>';
+  $("routes").innerHTML = h;
+  if(map && !fitted && keys.length){ map.fitBounds(pts,{padding:[30,30]}); fitted = true; }
+  var fin = orders.filter(function(o){return o.status===DONE || o.status===FAIL || o.status===CANCEL;});
+  var fh = "";
+  if(fin.length){
+    fh = '<details class="card"><summary>طلبات منتهية ('+fin.length+')</summary>';
+    fin.forEach(function(o){fh += '<div class="o"><div style="flex:1"><b>'+esc(o.name)+'</b> <span class="mute">'+esc(o.phone)+' · '+esc(o.total)+' ريال</span><div class="mute">'+esc(o.status)+(o.courier?' · '+esc(o.courier):'')+'</div></div></div>';});
+    fh += '</details>';
+  }
+  $("finished").innerHTML = fh;
+}
+$("routes").addEventListener("click", function(e){
+  var b = e.target.closest("button"); if(!b || !b.getAttribute("data-id")) return;
+  if(!confirm("إلغاء الطلب ده؟")) return;
+  b.disabled = true;
+  fetch(APP,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"status",pin:pin,id:b.getAttribute("data-id"),status:b.getAttribute("data-s")})})
+  .then(function(r){return r.json();}).then(function(){load();}).catch(function(){alert("مفيش اتصال. جرب تاني."); b.disabled = false;});
+});
+$("go").addEventListener("click", function(){ pin = $("pin").value.trim(); if(!pin) return; try{localStorage.setItem("pin",pin);}catch(e){} load(); });
+$("pin").addEventListener("keydown", function(e){ if(e.key==="Enter") $("go").click(); });
+$("out").addEventListener("click", function(){ logout(""); });
+$("refresh").addEventListener("click", load);
+setInterval(function(){ if(!document.hidden) load(); }, 30000);
+if(pin) load();
+</script>
+</body>
+</html>
