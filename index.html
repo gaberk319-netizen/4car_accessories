@@ -229,5 +229,75 @@ document.getElementById("f").addEventListener("submit", function(e){
   }).then(function(){go.disabled = false; go.textContent = "أرسل الطلب";});
 });
 </script>
-</body>
+<script>
+var APP = "https://script.google.com/macros/s/AKfycbyjN1HoHkmiwe3jQtZWdDXi_t05MOlWXI6ODg3qCQBKJCXXjt-ShldYgVpMGQ96hoT5/exec";
+document.addEventListener("submit", function(e){
+  if(e.target.id!=="f") return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  var v = function(i){return document.getElementById(i).value.trim()};
+  var err = document.getElementById("err"), go = document.getElementById("go"), ok = document.getElementById("ok");
+  var items = PRODUCTS.filter(function(p){return qty[p.id]>0});
+  if(!items.length){err.textContent="اختر منتجًا واحدًا على الأقل."; return;}
+  if(!v("name")||!v("phone")||!v("addr")){err.textContent="اكتب الاسم والجوال والعنوان."; return;}
+  if(mapOK&&!locUrl){err.textContent="حدد موقع التوصيل على الخريطة."; return;}
+  err.textContent = ""; ok.style.display = "none";
+  var lines = items.map(function(p){return p.name+" × "+qty[p.id]+" = "+(qty[p.id]*p.price)+" ريال"});
+  var extra = (v("car")?"\nالسيارة: "+v("car"):"")+(v("notes")?"\nملاحظات: "+v("notes"):"");
+  var msg = "طلب جديد (الدفع عند الاستلام)\n"+lines.join("\n")+"\nالتوصيل: "+DELIVERY+" ريال\nالإجمالي: "+grand()+" ريال\nالاسم: "+v("name")+"\nالجوال: "+v("phone")+"\nالعنوان: "+v("addr")+(locUrl?"\nالموقع: "+locUrl:"")+extra;
+  var data = {action:"create",name:v("name"),phone:v("phone"),address:v("addr"),lat:last?last[0]:"",lng:last?last[1]:"",items:lines.join("\n")+"\nالتوصيل: "+DELIVERY+" ريال"+extra,total:grand()};
+  go.disabled = true; go.textContent = "جاري الإرسال...";
+  var p1 = (locUrl&&last) ? fetch(APP,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(data)}).then(function(r){return r.json()}).then(function(d){return !!d.ok}).catch(function(){return false}) : Promise.resolve(false);
+  var p2 = fetch("https://api.web3forms.com/submit",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({access_key:KEY,subject:"طلب جديد - 4CAR Accessories",from_name:"4CAR Accessories",name:v("name"),phone:v("phone"),message:msg})}).then(function(r){return r.json()}).then(function(d){return !!d.success}).catch(function(){return false});
+  Promise.all([p1,p2]).then(function(r){
+    if(r[0]||r[1]){
+      ok.style.display = "block";
+      ok.textContent = "تم استلام طلبك. سنتواصل معك قريبًا على جوالك لتأكيد الطلب.";
+      document.getElementById("f").reset();
+      Object.keys(qty).forEach(function(k){qty[k]=0;document.getElementById("q"+k).textContent="0";});
+      document.getElementById("sub").textContent = "0 ريال";
+      document.getElementById("total").textContent = "0 ريال";
+      locUrl = ""; last = null;
+      if(marker&&map){map.removeLayer(marker);marker=null;}
+    } else {
+      err.textContent = "تعذر إرسال الطلب. حاول مرة أخرى بعد قليل.";
+    }
+    go.disabled = false; go.textContent = "أرسل الطلب";
+  });
+}, true);
+</script><script>
+var APP = "https://script.google.com/macros/s/AKfycbyjN1HoHkmiwe3jQtZWdDXi_t05MOlWXI6ODg3qCQBKJCXXjt-ShldYgVpMGQ96hoT5/exec";
+document.addEventListener("submit", function(e){
+  if(e.target.id!=="f") return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  var v = function(i){return document.getElementById(i).value.trim()};
+  var err = document.getElementById("err"), go = document.getElementById("go"), ok = document.getElementById("ok");
+  var items = PRODUCTS.filter(function(p){return qty[p.id]>0});
+  if(!items.length){err.textContent="اختر منتجًا واحدًا على الأقل."; return;}
+  if(!v("name")||!v("phone")||!v("addr")){err.textContent="اكتب الاسم والجوال والعنوان."; return;}
+  if(mapOK&&!locUrl){err.textContent="حدد موقع التوصيل على الخريطة."; return;}
+  err.textContent = ""; ok.style.display = "none";
+  var lines = items.map(function(p){return p.name+" × "+qty[p.id]+" = "+(qty[p.id]*p.price)+" ريال"});
+  var extra = (v("car")?"\nالسيارة: "+v("car"):"")+(v("notes")?"\nملاحظات: "+v("notes"):"");
+  var msg = "طلب جديد (الدفع عند الاستلام)\n"+lines.join("\n")+"\nالتوصيل: "+DELIVERY+" ريال\nالإجمالي: "+grand()+" ريال\nالاسم: "+v("name")+"\nالجوال: "+v("phone")+"\nالعنوان: "+v("addr")+(locUrl?"\nالموقع: "+locUrl:"")+extra;
+  var data = {action:"create",name:v("name"),phone:v("phone"),address:v("addr"),lat:last?last[0]:"",lng:last?last[1]:"",items:lines.join("\n")+"\nالتوصيل: "+DELIVERY+" ريال"+extra,total:grand()};
+  go.disabled = true; go.textContent = "جاري الإرسال...";
+  var p1 = (locUrl&&last) ? fetch(APP,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(data)}).then(function(r){return r.json()}).then(function(d){return !!d.ok}).catch(function(){return false}) : Promise.resolve(false);
+  var p2 = fetch("https://api.web3forms.com/submit",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({access_key:KEY,subject:"طلب جديد - 4CAR Accessories",from_name:"4CAR Accessories",name:v("name"),phone:v("phone"),message:msg})}).then(function(r){return r.json()}).then(function(d){return !!d.success}).catch(function(){return false});
+  Promise.all([p1,p2]).then(function(r){
+    if(r[0]||r[1]){
+      ok.style.display = "block";
+      ok.textContent = "تم استلام طلبك. سنتواصل معك قريبًا على جوالك لتأكيد الطلب.";
+      document.getElementById("f").reset();
+      Object.keys(qty).forEach(function(k){qty[k]=0;document.getElementById("q"+k).textContent="0";});
+      document.getElementById("sub").textContent = "0 ريال";
+      document.getElementById("total").textContent = "0 ريال";
+      locUrl = ""; last = null;
+      if(marker&&map){map.removeLayer(marker);marker=null;}
+    } else {
+      err.textContent = "تعذر إرسال الطلب. حاول مرة أخرى بعد قليل.";
+    }
+    go.disabled = false; go.textContent = "أرسل الطلب";
+  });
+}, true);
+</script></body>
 </html>
