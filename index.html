@@ -345,4 +345,21 @@ applyFee_();
   <script>
 document.querySelector(".note").textContent = "الدفع نقدًا عند الاستلام، والتوصيل داخل الرياض فقط. رسوم التوصيل تظهر حسب موقعك. سنتواصل معك على جوالك لتأكيد الطلب والتوصيل.";
 </script>
+ <script>
+applyFee_ = function(){
+  var el = document.getElementById("del");
+  if(last){
+    DELIVERY = feeFor_(km_(HOME,{lat:last[0],lng:last[1]}));
+    el.textContent = DELIVERY+" ريال";
+  } else if(mapOK){
+    DELIVERY = 0;
+    el.textContent = "بعد تحديد الموقع";
+  } else {
+    DELIVERY = TIERS[0][1];
+    el.textContent = DELIVERY+" ريال";
+  }
+  document.getElementById("total").textContent = grand()+" ريال";
+};
+applyFee_();
+</script> 
 </html>
