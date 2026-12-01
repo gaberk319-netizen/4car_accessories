@@ -300,4 +300,46 @@ document.addEventListener("submit", function(e){
   });
 }, true);
 </script></body>
+  <script>
+var HOME = {lat:24.606, lng:46.716};
+var TIERS = [[15,25],[35,35],[45,45],[9999,80]];
+function km_(a,b){var R=6371,t=Math.PI/180,x=Math.sin((b.lat-a.lat)*t/2),y=Math.sin((b.lng-a.lng)*t/2);var h=x*x+Math.cos(a.lat*t)*Math.cos(b.lat*t)*y*y;return 2*R*Math.asin(Math.sqrt(h));}
+function feeFor_(k){for(var i=0;i<TIERS.length;i++){if(k<TIERS[i][0]) return TIERS[i][1];}return TIERS[TIERS.length-1][1];}
+function applyFee_(){
+  DELIVERY = last ? feeFor_(km_(HOME,{lat:last[0],lng:last[1]})) : TIERS[0][1];
+  document.getElementById("del").textContent = DELIVERY+" ريال";
+  document.getElementById("total").textContent = grand()+" ريال";
+}
+setPoint = function(lat,lng,center){
+  var st = document.getElementById("locst");
+  if(!inRiyadh(lat,lng)){
+    st.textContent = "عذرًا، الموقع خارج الرياض ولا يمكننا التوصيل إليه. اختر موقعًا داخل الرياض.";
+    st.style.color = "#d33"; st.style.fontWeight = "700";
+    if(marker&&last) marker.setLatLng(last);
+    return false;
+  }
+  st.style.color = ""; st.style.fontWeight = "";
+  last = [lat,lng];
+  clearTimeout(rt); rt = setTimeout(function(){fillAddr(lat,lng);},600);
+  locUrl = "https://maps.google.com/?q="+lat.toFixed(6)+","+lng.toFixed(6);
+  applyFee_();
+  if(!map) return;
+  if(!marker){
+    marker = L.marker([lat,lng],{draggable:true}).addTo(map);
+    marker.on("dragend",function(){var p=marker.getLatLng();setPoint(p.lat,p.lng,false);});
+  } else marker.setLatLng([lat,lng]);
+  if(center) map.setView([lat,lng],17);
+  st.textContent = "تم تحديد موقع التوصيل. اسحب الدبوس لتعديله.";
+};
+document.getElementById("f").addEventListener("reset", function(){ setTimeout(applyFee_,0); });
+(function(){
+  var p = [], prev = 0;
+  TIERS.forEach(function(t,i){
+    p.push(t[1]+" ريال "+(t[0]>=1000 ? "لأكثر من "+prev+" كم (داخل الرياض)" : (i===0 ? "لأقل من "+t[0]+" كم" : "من "+prev+" إلى "+t[0]+" كم")));
+    prev = t[0];
+  });
+  document.querySelector(".note").textContent = "الدفع نقدًا عند الاستلام، والتوصيل داخل الرياض فقط. رسوم التوصيل حسب البعد عن المنفوحة: "+p.join("، ")+". سنتواصل معك على جوالك لتأكيد الطلب والتوصيل.";
+})();
+applyFee_();
+</script>
 </html>
