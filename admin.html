@@ -34,6 +34,7 @@ input{font:inherit;padding:12px;border:1px solid var(--line);border-radius:8px;w
 .warn{background:#fbe4e4;border-right:4px solid var(--bad);padding:10px 12px;border-radius:8px;margin-bottom:12px;font-weight:700}
 .msg{color:var(--bad);min-height:22px;font-size:14px}
 a{color:#1a5fb4}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 details summary{cursor:pointer;font-weight:700}
 </style>
 </head>
@@ -58,6 +59,7 @@ details summary{cursor:pointer;font-weight:700}
 var APP = "https://script.google.com/macros/s/AKfycbyjN1HoHkmiwe3jQtZWdDXi_t05MOlWXI6ODg3qCQBKJCXXjt-ShldYgVpMGQ96hoT5/exec";
 var NEW = "جديد", ONWAY = "مع المندوب", DONE = "تم التسليم", FAIL = "لم يرد", CANCEL = "ملغي";
 var COLORS = ["#e4572e","#2e86de","#1f9d55","#8e44ad","#f39c12","#16a085","#c0392b","#34495e"];
+var mode = "auto", couriers = [];
 var pin = "", orders = [], depot = {lat:24.606,lng:46.716}, map = null, layer = null, fitted = false;
 try{ pin = localStorage.getItem("pin") || ""; }catch(e){}
 function $(i){return document.getElementById(i);}
@@ -78,7 +80,7 @@ function load(){
     if(d.user.role!=="owner"){logout("هذه الصفحة للمالك فقط.");return;}
     $("login").style.display = "none"; $("app").style.display = "block";
     $("out").style.display = "inline-block"; $("refresh").style.display = "inline-block";
-    depot = d.depot || depot; orders = d.orders || [];
+    depot = d.depot || depot; orders = d.orders || []; mode = d.mode || "auto"; couriers = d.couriers || [];
     render();
   }).catch(function(){ if($("app").style.display==="none") $("lmsg").textContent = "تعذر الاتصال. حاول مرة أخرى."; });
 }
@@ -91,24 +93,62 @@ function initMap(){
 function numIcon(n,c){
   return L.divIcon({className:"",html:'<div style="background:'+c+';color:#fff;width:24px;height:24px;border-radius:50%;border:2px solid #fff;font:700 12px sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px #0006">'+n+'</div>',iconSize:[24,24],iconAnchor:[12,12]});
 }
+function rowBtns(o,courier){
+  var h = "";
+  if(mode==="manual" && o.status===NEW){
+    couriers.forEach(function(n){
+      if(n!==courier) h += '<button class="btn s" data-act="assign" data-id="'+esc(o.id)+'" data-c="'+esc(n)+'">'+(courier?'نقل إلى ':'إلى ')+esc(n)+'</button>';
+    });
+    if(courier) h += '<button class="btn s" data-act="assign" data-id="'+esc(o.id)+'" data-c="">إرجاع</button>';
+  }
+  h += '<button class="btn s" data-act="cancel" data-id="'+esc(o.id)+'" data-s="'+CANCEL+'">إلغاء</button>';
+  return h;
+}
+function orderRow(o,c,label,courier){
+  return '<div class="o"><div class="n" style="background:'+c+'">'+esc(label)+'</div><div style="flex:1"><b>'+esc(o.name)+'</b> <a href="tel:'+esc(digits(o.phone))+'">'+esc(o.phone)+'</a>'+
+    '<div class="mute">'+esc(o.address)+'</div><div class="mute" style="white-space:pre-wrap">'+esc(o.items)+'</div>'+
+    '<div class="mute">المبلغ: '+esc(o.total)+' ريال · '+esc(o.status)+'</div>'+
+    '<div class="row">'+rowBtns(o,courier)+'</div></div></div>';
+}
 function render(){
   var cnt = function(s){return orders.filter(function(o){return o.status===s;}).length;};
   $("sNew").textContent = cnt(NEW); $("sWay").textContent = cnt(ONWAY); $("sDone").textContent = cnt(DONE); $("sFail").textContent = cnt(FAIL);
   var act = orders.filter(function(o){return o.status===NEW || o.status===ONWAY;});
+  var manual = (mode==="manual");
+  var unassigned = manual ? act.filter(function(o){return o.status===NEW && !o.courier;}) : [];
+  var assigned = manual ? act.filter(function(o){return !(o.status===NEW && !o.courier);}) : act;
   var groups = {}, keys = [];
-  act.forEach(function(o){
+  assigned.forEach(function(o){
     var k = o.route || "بدون خط";
     if(!groups[k]){groups[k] = []; keys.push(k);}
     groups[k].push(o);
   });
-  var noCourier = keys.filter(function(k){return !groups[k][0].courier;});
-  $("warn").innerHTML = noCourier.length ? '<div class="warn">⚠️ فيه '+noCourier.length+' خط بدون مندوب. هيتوزعوا تلقائيًا لما مندوب يخلص، أو ضيف مندوب جديد.</div>' : "";
+  var warn = "";
+  if(manual){
+    if(unassigned.length) warn = '<div class="warn">⚠️ عندك '+unassigned.length+' طلب لسه ما اتوزعوش على مندوب.</div>';
+  } else {
+    var noCourier = keys.filter(function(k){return !groups[k][0].courier;});
+    if(noCourier.length) warn = '<div class="warn">⚠️ فيه '+noCourier.length+' خط بدون مندوب. هيتوزعوا تلقائيًا لما مندوب يخلص، أو ضيف مندوب جديد.</div>';
+  }
+  $("warn").innerHTML = warn;
   initMap();
-  var h = "";
+  var h = "", pts = [[depot.lat,depot.lng]];
   if(map){
     layer.clearLayers();
-    var pts = [[depot.lat,depot.lng]];
     L.marker([depot.lat,depot.lng]).addTo(layer).bindPopup("نقطة الانطلاق: المنفوحة");
+  }
+  if(unassigned.length){
+    var usum = unassigned.reduce(function(s,o){return s+(Number(o.total)||0);},0);
+    h += '<div class="card"><div class="rh"><div><span class="dot" style="background:#7f8c8d"></span><b>طلبات غير موزّعة</b> <span class="mute">'+unassigned.length+' طلب · '+usum+' ريال</span></div><span class="tag red">وزّعها على مندوب</span></div>';
+    unassigned.forEach(function(o){
+      var lat = Number(o.lat), lng = Number(o.lng);
+      if(isFinite(lat) && isFinite(lng)){
+        pts.push([lat,lng]);
+        if(map) L.marker([lat,lng],{icon:numIcon("؟","#7f8c8d")}).addTo(layer).bindPopup(esc(o.name));
+      }
+      h += orderRow(o,"#7f8c8d","؟","");
+    });
+    h += '</div>';
   }
   keys.forEach(function(k,ki){
     var g = groups[k].sort(byStop), c = COLORS[ki % COLORS.length];
@@ -124,18 +164,15 @@ function render(){
         line.push([lat,lng]);
         if(map) L.marker([lat,lng],{icon:numIcon(esc(o.stop),c)}).addTo(layer).bindPopup(esc(o.name));
       }
-      h += '<div class="o"><div class="n" style="background:'+c+'">'+esc(o.stop)+'</div><div style="flex:1"><b>'+esc(o.name)+'</b> <a href="tel:'+esc(digits(o.phone))+'">'+esc(o.phone)+'</a>';
-      h += '<div class="mute">'+esc(o.address)+'</div><div class="mute" style="white-space:pre-wrap">'+esc(o.items)+'</div>';
-      h += '<div class="mute">المبلغ: '+esc(o.total)+' ريال · '+esc(o.status)+'</div></div>';
-      h += '<button class="btn s" data-id="'+esc(o.id)+'" data-s="'+CANCEL+'">إلغاء</button></div>';
+      h += orderRow(o,c,o.stop,courier);
     });
     h += '</div>';
     if(map) L.polyline(line,{color:c,weight:4,opacity:.8}).addTo(layer);
-    if(map) line.forEach(function(p){pts.push(p);});
+    line.forEach(function(p){pts.push(p);});
   });
-  if(!keys.length) h = '<div class="card">مفيش طلبات شغالة دلوقتي.</div>';
+  if(!unassigned.length && !keys.length) h = '<div class="card">مفيش طلبات شغالة دلوقتي.</div>';
   $("routes").innerHTML = h;
-  if(map && !fitted && keys.length){ map.fitBounds(pts,{padding:[30,30]}); fitted = true; }
+  if(map && !fitted && pts.length>1){ map.fitBounds(pts,{padding:[30,30]}); fitted = true; }
   var fin = orders.filter(function(o){return o.status===DONE || o.status===FAIL || o.status===CANCEL;});
   var fh = "";
   if(fin.length){
@@ -147,10 +184,17 @@ function render(){
 }
 $("routes").addEventListener("click", function(e){
   var b = e.target.closest("button"); if(!b || !b.getAttribute("data-id")) return;
-  if(!confirm("إلغاء الطلب ده؟")) return;
+  var act = b.getAttribute("data-act"), body = null;
+  if(act==="assign") body = {action:"assign",pin:pin,id:b.getAttribute("data-id"),courier:b.getAttribute("data-c")};
+  else if(act==="cancel"){
+    if(!confirm("إلغاء الطلب ده؟")) return;
+    body = {action:"status",pin:pin,id:b.getAttribute("data-id"),status:b.getAttribute("data-s")};
+  }
+  if(!body) return;
   b.disabled = true;
-  fetch(APP,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"status",pin:pin,id:b.getAttribute("data-id"),status:b.getAttribute("data-s")})})
-  .then(function(r){return r.json();}).then(function(){load();}).catch(function(){alert("مفيش اتصال. جرب تاني."); b.disabled = false;});
+  fetch(APP,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)})
+  .then(function(r){return r.json();}).then(function(d){ if(!d.ok) alert(d.error==="started" ? "المندوب بدأ الرحلة، مينفعش تنقل الطلب." : "ما اتنفذش. حدّث الصفحة وجرب تاني."); load(); })
+  .catch(function(){alert("مفيش اتصال. جرب تاني."); b.disabled = false;});
 });
 $("go").addEventListener("click", function(){ pin = $("pin").value.trim(); if(!pin) return; try{localStorage.setItem("pin",pin);}catch(e){} load(); });
 $("pin").addEventListener("keydown", function(e){ if(e.key==="Enter") $("go").click(); });
